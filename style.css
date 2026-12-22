@@ -157,6 +157,20 @@ input:focus-visible, select:focus-visible, button:focus-visible {
 .history-head { display: flex; justify-content: space-between; align-items: baseline; }
 .count { color: var(--muted); font-size: 0.875rem; }
 
+.history-tools { display: flex; gap: 10px; margin-bottom: 18px; }
+.history-tools select { width: auto; flex: 0 1 200px; }
+.btn-quiet {
+  font: inherit;
+  font-weight: 600;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.btn-quiet:hover { background: var(--bg); }
+
 .breakdown { margin-bottom: 18px; }
 .breakdown-bar {
   display: flex;
