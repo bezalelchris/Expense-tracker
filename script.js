@@ -18,9 +18,12 @@ const dateInput = $('date');
 const categoryInput = $('category');
 const categoryField = $('category-field');
 const errorEl = $('error');
+const monthInput = $('month');
 
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const dayFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const dayYearFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+const monthFmt = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' });
 
 function today() {
   const d = new Date();
@@ -33,13 +36,14 @@ function today() {
 function load() {
   let raw = [];
   try {
-    raw = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+    raw = JSON.parse(localStorage.getItem(STORAGE_KEY));
   } catch {
-    raw = [];
+    // Unreadable or unavailable storage: start empty.
   }
-  return raw.map((t) => ({
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((t) => t && Number.isFinite(t.amount)).map((t) => ({
     id: t.id,
-    text: t.text,
+    text: String(t.text ?? ''),
     type: t.type || (t.amount < 0 ? 'expense' : 'income'),
     amount: Math.abs(t.amount),
     category: t.category || (t.amount < 0 ? 'Other' : 'Income'),
@@ -47,7 +51,6 @@ function load() {
   }));
 }
 
-let transactions = load();
 
 function save() {
   try {
@@ -56,6 +59,10 @@ function save() {
     // Storage can be unavailable (private mode); the app still works for this session.
   }
 }
+
+let transactions = load();
+// Write migrated entries back, so an undated one keeps the date it was given instead of moving to "today" every visit.
+if (transactions.length) save();
 
 function selectedType() {
   return document.querySelector('input[name="type"]:checked').value;
@@ -71,9 +78,22 @@ function renderTotals() {
   $('expense').textContent = money.format(spent);
 }
 
+// Transactions in the month picked in History ('' means all time). The balance always covers everything.
+function visible() {
+  return transactions.filter((t) => t.date.startsWith(monthInput.value));
+}
+
+function renderMonths() {
+  const current = monthInput.value;
+  const months = [...new Set(transactions.map((t) => t.date.slice(0, 7)))].sort().reverse();
+  monthInput.replaceChildren(new Option('All time', ''), ...months.map((m) => new Option(monthFmt.format(new Date(m + '-15T12:00')), m)));
+  monthInput.value = months.includes(current) ? current : '';
+  $('history-tools').hidden = months.length === 0;
+}
+
 function renderBreakdown() {
   const totals = {};
-  transactions
+  visible()
     .filter((t) => t.type === 'expense')
     .forEach((t) => { totals[t.category] = (totals[t.category] || 0) + t.amount; });
 
@@ -107,7 +127,8 @@ function renderBreakdown() {
 function renderList() {
   const list = $('list');
   list.innerHTML = '';
-  const sorted = [...transactions].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  const shown = visible();
+  const sorted = shown.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
 
   let lastDay = null;
   sorted.forEach((t) => {
@@ -115,7 +136,7 @@ function renderList() {
       lastDay = t.date;
       const day = document.createElement('li');
       day.className = 'day';
-      day.textContent = t.date === today() ? 'Today' : dayFmt.format(new Date(t.date + 'T12:00'));
+      day.textContent = t.date === today() ? 'Today' : (t.date.startsWith(today().slice(0, 4)) ? dayFmt : dayYearFmt).format(new Date(t.date + 'T12:00'));
       list.appendChild(day);
     }
 
@@ -149,12 +170,35 @@ function renderList() {
     list.appendChild(item);
   });
 
-  const n = transactions.length;
+  const n = shown.length;
   $('count').textContent = n ? `${n} transaction${n === 1 ? '' : 's'}` : '';
-  $('empty').hidden = n > 0;
+  $('empty').hidden = transactions.length > 0;
+}
+
+// Spreadsheets run cells that start with = + - or @ as formulas, so user text gets a leading apostrophe.
+function csvCell(value) {
+  const s = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+}
+
+function toCsv(rows) {
+  const lines = [...rows]
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)
+    .map((t) => [t.date, csvCell(t.text), csvCell(t.category), (t.type === 'income' ? t.amount : -t.amount).toFixed(2)].join(','));
+  return ['Date,Description,Category,Amount', ...lines].join('\r\n') + '\r\n';
+}
+
+function exportCsv() {
+  const link = document.createElement('a');
+  // The BOM makes Excel read accents and emoji correctly.
+  link.href = URL.createObjectURL(new Blob(['\uFEFF', toCsv(visible())], { type: 'text/csv' }));
+  link.download = `expenses-${monthInput.value || 'all'}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 function render() {
+  renderMonths();
   renderTotals();
   renderBreakdown();
   renderList();
@@ -163,7 +207,7 @@ function render() {
 function addTransaction(e) {
   e.preventDefault();
   const text = textInput.value.trim();
-  const amount = parseFloat(amountInput.value);
+  const amount = Math.round(parseFloat(amountInput.value) * 100) / 100;
 
   if (!text) {
     errorEl.textContent = 'Add a description.';
@@ -171,7 +215,7 @@ function addTransaction(e) {
     return;
   }
   if (!(amount > 0)) {
-    errorEl.textContent = 'Enter an amount greater than 0.';
+    errorEl.textContent = 'Enter an amount of at least $0.01.';
     amountInput.focus();
     return;
   }
@@ -182,10 +226,12 @@ function addTransaction(e) {
     id: Date.now(),
     text,
     type,
-    amount: Math.round(amount * 100) / 100,
+    amount,
     category: type === 'income' ? 'Income' : categoryInput.value,
     date: dateInput.value || today(),
   });
+  // Show the new entry even if another month was selected.
+  if (!transactions.at(-1).date.startsWith(monthInput.value)) monthInput.value = '';
   save();
   render();
 
@@ -207,5 +253,7 @@ document.querySelectorAll('input[name="type"]').forEach((input) => {
 });
 
 form.addEventListener('submit', addTransaction);
+monthInput.addEventListener('change', render);
+$('export').addEventListener('click', exportCsv);
 dateInput.value = today();
 render();

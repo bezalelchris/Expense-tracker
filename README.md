@@ -22,6 +22,7 @@
 - **Balance, income and spending** update instantly as you add or delete transactions.
 - **Spending by category:** a breakdown bar shows the share going to food, housing, transport, fun, school and other.
 - **History grouped by day,** newest first, with dates you can backfill.
+- **Month filter** for the history and breakdown, and **CSV export** of whatever is showing.
 - **Clear input validation** with inline messages instead of pop-up alerts.
 - **Saves in your browser** with `localStorage`. Nothing is sent anywhere.
 - Dark mode, mobile layout and keyboard-accessible controls.
@@ -32,7 +33,8 @@
 |---|---|
 | The first version rendered descriptions with `innerHTML`, so typing `<img onerror=…>` would run code. | All user text goes through `textContent`. |
 | Users had to remember that expenses are negative numbers. | An Expense / Income toggle; amounts are always entered as positive. |
-| Saved data from the old format (signed amounts, no dates) would break the new UI. | `load()` migrates old entries on the fly, so nobody loses history. |
+| Saved data from the old format (signed amounts, no dates) would break the new UI. | `load()` migrates old entries and saves the result once, so nobody loses history and undated entries keep one date. |
+| A description like `=1+1` in an exported CSV would run as a formula in Excel. | Cells that start like a formula are exported as plain text. |
 | `localStorage` throws in some private-browsing modes. | Reads and writes are wrapped in `try/catch`; the app still works for the session. |
 
 ## Run locally
@@ -47,6 +49,5 @@ open index.html        # or just double-click it
 
 ## Roadmap
 
-- Monthly view and month-over-month comparison
-- CSV export
+- Month-over-month comparison
 - Budgets per category with a warning when you're close
